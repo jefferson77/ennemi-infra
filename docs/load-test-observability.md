@@ -464,8 +464,8 @@ on its own):
 8. A dry run: one evening with the stack up, phones joining, `log-queries` on, watching for
    gaps (a target down, a label that explodes, Loki rejecting lines).
 
-Phase 2, after test 2: MediaMTX metrics (its config is a snap, and the TODO to put it under
-Ansible already exists), client-side join timings, SNMP if the API proves too slow, alert rules
+Phase 2, after test 2: MediaMTX metrics (done on 2026-11-24: `roles/mediamtx` replaced the
+snap, and the `mediamtx` job scrapes `127.0.0.1:9998`), client-side join timings, SNMP if the API proves too slow, alert rules
 with thresholds taken from the test.
 
 ## 9. Test-day runbook (draft)

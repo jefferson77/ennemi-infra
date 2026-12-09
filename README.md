@@ -36,6 +36,7 @@ roles/nodejs/            # Node.js from NodeSource, one major line
 roles/pnpm/              # pnpm, the webapp's package manager (ennemi-dev only)
 roles/ennemi_web_api/    # ennemi-web's live-state API, as a systemd service
 roles/ennemi_webapp/     # the show webapp on ennemi-brain, as a systemd service
+roles/mediamtx/          # MediaMTX, the live video relay on ennemi-brain, as a systemd service
 roles/dev/               # development-machine toolchain (ennemi-dev only)
 roles/playwright/        # Playwright CLI, browsers and their libraries (ennemi-dev only)
 roles/claude/            # Claude Code + Serena + Worktrunk, kept on the newest release (ennemi-dev only)
@@ -1209,6 +1210,80 @@ Restarting the service drops every connected phone and stage display — neither
 nor the webapp deploy should run during a show.
 
 Variables: see `roles/ennemi_webapp/defaults/main.yml`.
+
+## The `mediamtx` role
+
+[MediaMTX](https://mediamtx.org), the relay of the show's live video, on `ennemi-brain`
+(the `video` group). One publisher sends the picture over WebRTC (WHIP), straight to
+`:8889` on the show network; every phone reads it over WebRTC (WHEP) through the
+`/live/` location of the `ennemi.net` site.
+
+| | |
+|---|---|
+| Binary | `/opt/mediamtx/mediamtx`, from the upstream release tarball, version and checksum pinned |
+| Configuration | `/etc/mediamtx/mediamtx.yml`, rendered here and validated by the binary before it is installed |
+| Unit | `/etc/systemd/system/mediamtx.service`, as the `mediamtx` system account |
+| Listens | `*:8889` WHIP/WHEP over HTTP, `*:8189` the media, on UDP and on TCP |
+| Loopback only | `:9997` control API, `:9998` Prometheus metrics, `:8554` RTSP |
+
+It replaces the snap installed by hand, which the role removes when it finds it (snapd
+keeps the snap's data, its `mediamtx.yml` included, for 31 days: `snap saved`). Three
+reasons, all read in that snap's journal and in the 6 November 2026 video check:
+
+- **The snap was stuck on 1.16.0**, the last release its `stable` channel received, and
+  that release crashes on a division by zero while a browser publishes (fixed in 1.16.1).
+  It did, on 4 November at 17:52 and 20:22 UTC and on 6 November at 17:24 UTC. Each crash
+  ends the video for everyone until the publisher publishes again. The releases since also
+  renumber the packets Chrome's empty ones leave a gap in (1.20.0), stop relaying the
+  publisher's congestion-control header to the readers (1.17.1), stop resolving the
+  phones' `.local` candidates (1.20.1) and retransmit to the publisher (1.21.0).
+- **The version is now a decision.** snapd refreshed the snap on its own timer, four
+  times a day. `mediamtx_version` and `mediamtx_checksums` pin one release.
+- **The "low latency" edits gave up on phones without making any faster.** The hand-edited
+  file is gone; what it had, and what the role sets instead:
+
+  | Parameter | Snap | Now | Why |
+  |---|---|---|---|
+  | `webrtcHandshakeTimeout` | 3s | 10s | the time a phone has to finish ICE and DTLS; 20 of 218 sessions ran out of it on 6 November, and the slowest that made it took 2.7 s |
+  | `webrtcTrackGatherTimeout` | 500ms | 2s | when it runs out the stream goes online with the tracks that arrived: too short publishes the sound without the picture |
+  | `writeQueueSize` | 8 | 512 | a ceiling on what waits for one reader, not a delay; at 8 a busy moment drops frames, and the picture freezes until the next keyframe |
+  | `webrtcLocalTCPAddress` | off | `:8189` | a phone whose UDP does not reach brain (VPN, filtering app) falls back to TCP |
+  | candidates offered | every interface | `enp86s0`, `tailscale0` | the loopback and `docker0` are no use to a phone (`mediamtx_webrtc_interfaces`, host vars) |
+  | `webrtcTrustedProxies` | none | `127.0.0.1` | a session is logged under the phone's address, not nginx's |
+  | RTMP, HLS, SRT, RTSP over UDP | on, every interface | off | never used; RTSP stays on the loopback, over TCP |
+  | API | `*:9997` | `127.0.0.1:9997` | |
+  | metrics | off | `127.0.0.1:9998` | scraped as job `mediamtx` |
+
+**What it does not fix.** On 6 November, 29 of the 32 phones that saw nothing or a frozen
+picture had a working connection: the stream reached them and they did not show it
+(autoplay refused, Firefox on Android). No server setting changes that; the webapp's
+overlay is where it is handled. The settings above are for the phones that never
+connected, and for the crashes.
+
+**Anyone on the show network can publish.** `mediamtx_publish_ips` is empty, as it was
+under the snap: MediaMTX serves a publish page at `/live/<path>/publish`, and a second
+publisher replaces the first. Set it to the publisher's address (plus `127.0.0.1`) once
+that address is known to be stable.
+
+**A restart ends every video session, and the publisher has to publish again.** A change
+of version, of configuration or of unit restarts the service: not during a show.
+
+```bash
+./deploy ennemi-brain --tags=mediamtx --check --diff
+./deploy ennemi-brain --tags=mediamtx
+systemctl status mediamtx
+journalctl -u mediamtx -f
+curl -s 127.0.0.1:9997/v3/paths/list              # on brain: the streams online
+curl -s 127.0.0.1:9997/v3/webrtcsessions/list     # every session: address, bytes sent, packets lost
+ffprobe rtsp://127.0.0.1:8554/stream              # on brain: the codecs and the picture size
+less /opt/mediamtx/mediamtx.reference.yml         # every parameter of the installed release
+```
+
+To change the version: read the release notes, set `mediamtx_version`, and copy the
+`linux_amd64` and `linux_arm64` lines of that release's `checksums.sha256` into
+`mediamtx_checksums`.
+
+Variables: see `roles/mediamtx/defaults/main.yml`.
 
 ## The `dev` role
 

@@ -75,6 +75,17 @@
     - role: ennemi_webapp
       tags: [ennemi_webapp]
 
+# The live video relay, on ennemi-brain only: the ennemi.net site proxies
+# /live/ to it, and the publisher reaches it straight on the LAN. It takes over
+# from the snap installed by hand. A restart ends every video session and the
+# publisher has to publish again: not during a show.
+- name: Apply the live video relay
+  hosts: video
+  gather_facts: true
+  roles:
+    - role: mediamtx
+      tags: [mediamtx]
+
 # The monitoring stack, on the host that sits inside the venue network. After
 # the show webapp, whose /api/metrics is one of the scrape targets. Loki
 # before Alloy and unpoller, which push to it; Prometheus before Grafana,

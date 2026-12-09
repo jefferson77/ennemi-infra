@@ -1,0 +1,38 @@
+# Managed by the ennemi infrastructure (roles/mediamtx).
+[Unit]
+Description=MediaMTX (live video relay: WHIP in, WHEP out)
+Documentation=https://mediamtx.org/docs
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ mediamtx_user }}
+Group={{ mediamtx_group }}
+ExecStart={{ mediamtx_binary }} {{ mediamtx_config_file }}
+# A restart ends every session, and the publisher has to publish again: come
+# back fast, so that it finds the server when it retries.
+Restart=always
+RestartSec=2
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier={{ mediamtx_service }}
+
+# Security hardening: it reads its config and talks to the network, nothing
+# else. AF_NETLINK is how it lists the interfaces whose addresses it offers
+# as ICE candidates.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

@@ -33,6 +33,14 @@ nginx_brotli: true
 # ennemi-vps.tail21508.ts.net (roles/ennemi_webapp); the LAN router still
 # answers everything else.
 
+# Live video (roles/mediamtx). The addresses offered to clients as ICE
+# candidates: the show network's, which the publisher and every phone are on,
+# and the tailnet's, for an admin watching through internal.ennemi.net. Not
+# the loopback or docker0, which no client can reach.
+mediamtx_webrtc_interfaces:
+  - enp86s0
+  - tailscale0
+
 # Monitoring (docs/load-test-observability.md). The UniFi devices, by the
 # address each sends its syslog from, so a line carries the name everyone
 # uses. The APs and the switch hold DHCP leases on the Admin network: should
@@ -66,6 +74,12 @@ prometheus_extra_scrape_configs:
     static_configs:
       - targets: ["127.0.0.1:3000"]
         labels: {instance: ennemi, service: ennemi-webapp}
+  # One series per video session, labelled with its id: what each phone was
+  # sent, and what the server dropped for it (roles/mediamtx).
+  - job_name: mediamtx
+    static_configs:
+      - targets: ["127.0.0.1:9998"]
+        labels: {instance: ennemi, service: mediamtx}
   - job_name: loki
     static_configs:
       - targets: ["127.0.0.1:3100"]

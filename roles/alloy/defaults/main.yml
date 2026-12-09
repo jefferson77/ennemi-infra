@@ -27,6 +27,7 @@ alloy_unifi_devices: []
 # The journal units worth a label of their own; anything else is dropped.
 alloy_journal_units:
   - ennemi-webapp
+  - mediamtx
   - dnsmasq
   - prometheus-dnsmasq-exporter
   - nginx

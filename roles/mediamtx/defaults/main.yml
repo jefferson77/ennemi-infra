@@ -1,0 +1,120 @@
+---
+# MediaMTX relays the show's live video: one publisher sends it over WebRTC
+# (WHIP), and every phone reads it over WebRTC (WHEP) through the ennemi.net
+# site's /live/ location. From the upstream release tarball, as a systemd
+# service of its own.
+#
+# It replaces the snap installed by hand on ennemi-brain, whose `stable`
+# channel stopped at 1.16.0 and whose refreshes nobody chose. That release
+# crashed on a division by zero while a browser was publishing (fixed in
+# 1.16.1), three times in November 2026.
+#
+# The version is pinned, with the checksum of each tarball: a new release is a
+# decision, taken away from a show. The checksums are in `checksums.sha256` on
+# the release page.
+mediamtx_version: "1.21.4"
+mediamtx_checksums:
+  linux_amd64: be0c05d9c8af8338116977e7f1c3fcb409fbf882075e5ab075cf8baad76a59d2
+  linux_arm64: 47784081da54c0608ea4dc359f5cfb19880209434769c532b3ed3a67ea99c29d
+mediamtx_releases_url: https://github.com/bluenviron/mediamtx/releases
+mediamtx_arch: "{{ 'linux_arm64' if ansible_facts['architecture'] == 'aarch64' else 'linux_amd64' }}"
+mediamtx_install_dir: /opt/mediamtx
+mediamtx_binary: "{{ mediamtx_install_dir }}/mediamtx"
+mediamtx_staging_dir: "/var/tmp/mediamtx-{{ mediamtx_version }}"
+
+mediamtx_user: mediamtx
+mediamtx_group: mediamtx
+mediamtx_service: mediamtx
+mediamtx_unit_file: "/etc/systemd/system/{{ mediamtx_service }}.service"
+mediamtx_config_dir: /etc/mediamtx
+mediamtx_config_file: "{{ mediamtx_config_dir }}/mediamtx.yml"
+
+# The snap this role takes over from: stopped and removed when it is found,
+# before the service starts on the same ports. snapd keeps a snapshot of its
+# data, the hand-edited mediamtx.yml included, for 31 days (`snap saved`).
+# Empty: leave any snap alone.
+mediamtx_snap: mediamtx
+
+mediamtx_log_level: info
+
+# The packets one reader may have waiting before the server drops some for it
+# ("reader is too slow, discarding N frames"). It is a ceiling, not a delay: a
+# reader that keeps up has an empty queue whatever the size. The snap had it
+# at 8 "for low latency", which only made a busy moment cost every phone its
+# picture until the next keyframe.
+mediamtx_write_queue_size: 512
+
+# --- WebRTC ---------------------------------------------------------------
+# The HTTP side (WHIP, WHEP, the built-in publish and read pages). On every
+# interface: nginx reaches it on the loopback, the publisher straight on the
+# LAN address.
+mediamtx_webrtc_address: ":8889"
+# nginx forwards the phones' requests from the loopback; trusting it there is
+# what lets a session be logged, and authorised, under the phone's address
+# rather than nginx's.
+mediamtx_webrtc_trusted_proxies:
+  - 127.0.0.1
+# The origins a page may call WHIP and WHEP from. A request from a page of
+# another origin that is not listed is answered 403. The phones are not
+# concerned: their page and /live/ are the same origin, www.ennemi.net. Every
+# origin is allowed, as under the snap, so that MediaMTX never turns a phone
+# away on that ground, and so that a page of another origin
+# (internal.ennemi.net) can read the video. The Access-Control-Allow-Origin
+# header the browser sees is nginx's: /live/ in the ennemi.net site drops the
+# one MediaMTX adds, since a browser refuses a response that carries two.
+mediamtx_webrtc_allow_origins:
+  - "*"
+
+# Where the media flows. UDP is what every phone uses. TCP on the same port is
+# the fallback for a phone whose UDP does not reach the server (a VPN, a
+# filtering app): its WHEP request got here over TCP, so TCP is known to work
+# for it. A browser only picks TCP when UDP fails. Empty disables either.
+mediamtx_webrtc_udp_address: ":8189"
+mediamtx_webrtc_tcp_address: ":8189"
+
+# The interfaces whose addresses are offered to clients as ICE candidates.
+# Empty: all of them, the loopback and docker0 included, which no phone can
+# reach and every phone then tries. Set per host (inventory/host_vars).
+mediamtx_webrtc_interfaces: []
+# Hosts or addresses offered on top of those, for a client that reaches the
+# server by an address no interface carries (a port forward).
+mediamtx_webrtc_additional_hosts: []
+# STUN or TURN servers, as MediaMTX's `webrtcICEServers2` entries
+# ({url, username, password}). None: every client is on a network the server
+# has an address on.
+mediamtx_webrtc_ice_servers: []
+
+# How long a client has, once its offer is answered, to finish ICE and DTLS.
+# The upstream default. The snap had 3 s "for faster connection": it connects
+# nobody faster, it only gives up on the slow ones, and with a room full of
+# phones starting at once the slowest that made it took 2.7 s. One lost DTLS
+# packet costs a 1 s retransmission, two cost 3 s.
+mediamtx_webrtc_handshake_timeout: 10s
+# How long the server waits for all of a publisher's tracks. When it runs out
+# the stream goes online with the tracks that did arrive, so too short a wait
+# can publish the sound without the picture. The upstream default; the snap
+# had 500 ms.
+mediamtx_webrtc_track_gather_timeout: 2s
+
+# --- Who may publish ------------------------------------------------------
+# The addresses allowed to publish. Empty: anyone who reaches the server,
+# which on the show network is every phone in the room, through the built-in
+# page at /live/<path>/publish. List the publisher's address (and 127.0.0.1
+# for tests run on the host) once it is known to be stable.
+mediamtx_publish_ips: []
+
+# --- The other protocols --------------------------------------------------
+# RTSP, for looking at the stream from the host itself
+# (`ffprobe rtsp://127.0.0.1:8554/stream`). TCP only, on the loopback. Empty
+# disables it.
+mediamtx_rtsp_address: 127.0.0.1:8554
+# RTMP, HLS, SRT and Media-over-QUIC are off: in ten months of the snap's
+# journal nothing ever published or read through them, and each is a listener
+# open to the audience network.
+
+# --- Control API and metrics ----------------------------------------------
+# The API lists paths and sessions (`curl 127.0.0.1:9997/v3/webrtcsessions/list`),
+# with what each session sent and lost. Loopback only.
+mediamtx_api_address: 127.0.0.1:9997
+# Prometheus metrics, scraped by roles/prometheus. Loopback only.
+mediamtx_metrics_address: 127.0.0.1:9998

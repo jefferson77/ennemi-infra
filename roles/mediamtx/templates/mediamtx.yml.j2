@@ -1,0 +1,92 @@
+# Managed by the ennemi infrastructure (roles/mediamtx). Local edits are
+# overwritten: change roles/mediamtx/defaults/main.yml or the host's vars.
+#
+# Only what differs from MediaMTX's defaults, or what must not follow them
+# when they change, is written here. The reference for every parameter is
+# the mediamtx.yml shipped in the release tarball.
+
+logLevel: {{ mediamtx_log_level }}
+logDestinations: [stdout]
+
+writeQueueSize: {{ mediamtx_write_queue_size }}
+
+###############################################
+# Authentication
+
+authMethod: internal
+authInternalUsers:
+  # Publishing.
+  - user: any
+    pass:
+    ips: {{ mediamtx_publish_ips | to_json }}
+    permissions:
+      - action: publish
+        path:
+  # Reading: everyone.
+  - user: any
+    pass:
+    ips: []
+    permissions:
+      - action: read
+        path:
+  # The API and the metrics, from the host itself.
+  - user: any
+    pass:
+    ips: ["127.0.0.1", "::1"]
+    permissions:
+      - action: api
+      - action: metrics
+      - action: pprof
+
+###############################################
+# Control API and metrics
+
+api: true
+apiAddress: {{ mediamtx_api_address }}
+apiAllowOrigins: []
+
+metrics: true
+metricsAddress: {{ mediamtx_metrics_address }}
+metricsAllowOrigins: []
+
+pprof: false
+playback: false
+
+###############################################
+# WebRTC
+
+webrtc: true
+webrtcAddress: "{{ mediamtx_webrtc_address }}"
+webrtcEncryption: false
+webrtcAllowOrigins: {{ mediamtx_webrtc_allow_origins | to_json }}
+webrtcTrustedProxies: {{ mediamtx_webrtc_trusted_proxies | to_json }}
+webrtcLocalUDPAddress: "{{ mediamtx_webrtc_udp_address }}"
+webrtcLocalTCPAddress: "{{ mediamtx_webrtc_tcp_address }}"
+webrtcIPsFromInterfaces: true
+webrtcIPsFromInterfacesList: {{ mediamtx_webrtc_interfaces | to_json }}
+webrtcAdditionalHosts: {{ mediamtx_webrtc_additional_hosts | to_json }}
+webrtcICEServers2: {{ mediamtx_webrtc_ice_servers | to_json }}
+webrtcHandshakeTimeout: {{ mediamtx_webrtc_handshake_timeout }}
+webrtcTrackGatherTimeout: {{ mediamtx_webrtc_track_gather_timeout }}
+
+###############################################
+# The other protocols
+
+{% if mediamtx_rtsp_address | length > 0 %}
+rtsp: true
+rtspTransports: [tcp]
+rtspAddress: {{ mediamtx_rtsp_address }}
+{% else %}
+rtsp: false
+{% endif %}
+rtmp: false
+hls: false
+srt: false
+moq: false
+
+###############################################
+# Paths
+
+# Any path name may be published and read; the show uses `stream`.
+paths:
+  all_others:

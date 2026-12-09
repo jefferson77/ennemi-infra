@@ -1,0 +1,6 @@
+---
+- name: Restart mediamtx
+  ansible.builtin.systemd_service:
+    name: "{{ mediamtx_service }}"
+    state: restarted
+  become: true
