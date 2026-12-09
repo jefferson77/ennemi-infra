@@ -75,6 +75,27 @@
   become: true
   notify: Restart dnsmasq
 
+# The egress block list, a second fragment in the same directory (2026-11-06).
+- name: Deploy the egress block list
+  ansible.builtin.copy:
+    src: egress-block.conf
+    dest: "{{ dnsmasq_egress_block_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+  become: true
+  when: dnsmasq_egress_block
+  notify: Restart dnsmasq
+
+- name: Remove the egress block list
+  ansible.builtin.file:
+    path: "{{ dnsmasq_egress_block_file }}"
+    state: absent
+  become: true
+  when: not dnsmasq_egress_block
+  notify: Restart dnsmasq
+
 # The fragment alone cannot be tested (`--test` on it would miss the main
 # config), so the whole configuration is checked, before the handlers run: a
 # bad setting fails the play while the old process still answers.
@@ -145,6 +166,16 @@
   retries: 5
   delay: 2
   when: not ansible_check_mode
+
+# A blocked name must come back NXDOMAIN at once, and a probe name must still answer.
+- name: Check that the egress block list answers NXDOMAIN
+  ansible.builtin.shell: >-
+    [[ "$(dig +time=2 +tries=1 @{{ dnsmasq_listen_address }} gateway.icloud.com)" == *"status: NXDOMAIN"* ]]
+    && [[ -n "$(dig +short +time=2 +tries=1 @{{ dnsmasq_listen_address }} captive.apple.com)" ]]
+  args:
+    executable: /bin/bash
+  changed_when: false
+  when: dnsmasq_egress_block and not ansible_check_mode
 
 - name: Check that the exporter reads dnsmasq's statistics
   ansible.builtin.uri:

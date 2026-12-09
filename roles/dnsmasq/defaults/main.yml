@@ -34,6 +34,17 @@ dnsmasq_cache_rr:
   - HTTPS
   - SVCB
 
+# Audience egress block list (files/egress-block.conf, a drop-in next to the
+# main fragment): NXDOMAIN at once for the phones' background sync, Private
+# Relay, map tiles, updates, cloud backup, social media uploads, streaming
+# and analytics SDKs, so those bytes never reach the ~29 Mbit/s uplink that
+# saturated on 2026-11-05. The connectivity-check, push, NTP and OCSP names
+# stay out of it, so the phones keep validating the Wi-Fi. Takes a restart.
+# Off removes the file. Reasoning and the measured names: ennemi repo,
+# reports/wan-egress-plan.md (added 2026-11-06).
+dnsmasq_egress_block: true
+dnsmasq_egress_block_file: /etc/dnsmasq.d/ennemi-egress-block.conf
+
 # A line per query (`log-queries=extra`: with the source address and the
 # query's id, so an answer can be matched to its question), in a file of its
 # own rather than the journal, read into Loki by roles/alloy. For the load
