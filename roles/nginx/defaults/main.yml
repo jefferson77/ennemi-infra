@@ -21,6 +21,12 @@ nginx_tls_sites: []
 # Fragments copied to /etc/nginx/conf.d/, from roles/nginx/files/conf.d/.
 nginx_conf_d: []
 
+# Snippets copied to /etc/nginx/snippets/, from roles/nginx/files/snippets/: a
+# block of directives several locations share, which they pull in with
+# `include snippets/<name>;`. Deployed before the sites, which fail `nginx -t`
+# without them. The directory comes with Ubuntu's nginx package.
+nginx_snippets: []
+
 # Document roots to create, for sites that serve files from disk rather than
 # proxying. Created empty and never emptied: the content itself belongs to
 # whatever deploys the site, not to this role.

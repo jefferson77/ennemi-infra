@@ -7,9 +7,11 @@
 # ACME challenge that gets it fetched, is sites/ennemi-web.
 #
 # This host serves the site from disk -- it is the web server now, not a
-# forwarder to ennemi-brain -- with one exception: Plan B, the section at the
-# end of the server block, forwards the audience side of the show app to brain
-# for a phone holding the Plan B cookie (conf.d/ennemi-web-planb.conf).
+# forwarder to ennemi-brain -- with two exceptions, the section at the end of
+# the server block (conf.d/ennemi-web-planb.conf): Plan B forwards the audience
+# side of the show app to brain for a phone holding the Plan B cookie, and
+# external mode forwards the whole show app, for everyone, while the running
+# show is in it.
 
 server {
     listen 443 ssl;
@@ -139,8 +141,8 @@ server {
     # (the team's writing and test pages for the Doomscroll sequence). Static files, plus one
     # small API under /api/ (ennemi-web-api, roles/ennemi_web_api) that stores
     # whether a show is running. The show app itself stays on ennemi-brain
-    # inside the venue network, reachable through this site only by Plan B (at
-    # the end of this block), and only its audience side.
+    # inside the venue network, reachable through this site only by Plan B, its
+    # audience side alone, or in external mode (both at the end of this block).
     #
     # The content is pushed by the ennemi-web project, whose scripts/deploy.sh
     # builds and then `rsync -az --delete --rsync-path="sudo rsync"` into this
@@ -241,73 +243,55 @@ server {
         try_files $uri $uri/ =404;
     }
 
-    # --------------------------------------------------------------- Plan B
+    # ---------------------------------------------- Plan B and external mode
     #
-    # A phone holding the Plan B cookie, on one of the routes it may be
-    # forwarded for, is sent to the show app on ennemi-brain over the tailnet
-    # while the cookie names the running instance. Which requests, and why
-    # each map is the way it is: conf.d/ennemi-web-planb.conf.
+    # The two ways a request reaches the show app on ennemi-brain, over the
+    # tailnet. Which requests, and why each map is the way it is:
+    # conf.d/ennemi-web-planb.conf; how they are forwarded, the same for both:
+    # snippets/ennemi-brain-proxy.conf.
     #
-    # The `if` is at server level, so it runs before any location above is
-    # chosen. `return` inside it is one of the supported uses of `if`, and the
-    # 418 is only a way into the named location: nobody is ever answered one.
-    # A second error page, the 401 of the check below, is taken from inside
-    # that named location, which nginx allows only with recursive_error_pages.
+    #   Plan B    a phone holding the Plan B cookie, on an audience route,
+    #             while the cookie names the running instance (418)
+    #   external  every other request bound for the show app, Control and
+    #             Stage included, while the running instance is in external
+    #             mode (419) -- the landing page's own `/` included, which is
+    #             why each one is checked
+    #
+    # The `if`s are at server level, so they run before any location above is
+    # chosen. `return` inside them is one of the supported uses of `if`, and
+    # the 418 and 419 are only ways into the named locations: nobody is ever
+    # answered one. A second error page, a check's refusal, is taken from
+    # inside those, which nginx allows only with recursive_error_pages.
     recursive_error_pages on;
     error_page 418 = @ennemi_planb;
+    error_page 419 = @ennemi_external;
     if ($ennemi_planb_requested) {
         return 418;
+    }
+    if ($ennemi_external_requested) {
+        return 419;
     }
 
     location @ennemi_planb {
         auth_request /_ennemi_planb_check;
         error_page 401 403 500 = @ennemi_planb_off;
-
-        # Forward the normalised URI the route map checked, re-escaped, with
-        # the query appended -- not the raw one the client sent, which the
-        # show app would decode again (`%2F..` and the like).
-        rewrite ^ $uri break;
-
-        proxy_pass http://ennemi_brain;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        # What brain's sites/ennemi.net reads to serve the app rather than
-        # redirect to https, and what tells the app its cookies are Secure.
-        proxy_set_header X-Forwarded-Proto https;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $ennemi_planb_connection;
-
-        # Fail fast when the tailnet is down: a 502, and the cookie is kept, so
-        # the phone's socket reconnects by itself once brain is back.
-        proxy_connect_timeout 5s;
-        # The phone pings every 20 s and the app every 25 s, and brain's nginx
-        # cuts a socket after 60 s of silence; an hour is only a backstop.
-        proxy_read_timeout 1h;
-        proxy_send_timeout 1h;
-
-        # brain sends the same four security headers this server block does.
-        # This location sets no add_header of its own, so it inherits those;
-        # hiding brain's copies sends each header once.
-        proxy_hide_header Strict-Transport-Security;
-        proxy_hide_header X-Frame-Options;
-        proxy_hide_header X-Content-Type-Options;
-        proxy_hide_header X-XSS-Protection;
-
-        expires $ennemi_planb_expires;
-
-        # brain compresses already; the socket must not be touched at all.
-        gzip off;
-        brotli off;
+        include snippets/ennemi-brain-proxy.conf;
     }
 
-    # The check, as an auth_request subrequest: 204 if the cookie names the
-    # running instance, 401 otherwise. Straight to the API, so it never meets
-    # the rate limit of location /api/.
+    location @ennemi_external {
+        auth_request /_ennemi_external_check;
+        error_page 401 403 500 = @ennemi_site;
+        include snippets/ennemi-brain-proxy.conf;
+    }
+
+    # The Plan B check, as an auth_request subrequest: 204 if the cookie names
+    # the running instance, 401 otherwise. Straight to the API, so it never
+    # meets the rate limit of location /api/.
     location = /_ennemi_planb_check {
         internal;
-        proxy_pass http://127.0.0.1:8787/api/planb/check;
+        proxy_pass http://ennemi_web_api/api/planb/check;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
         # A subrequest inherits the Content-Length of the request it checks
         # (a WHEP offer has a body); the API would wait for bytes never sent.
         proxy_pass_request_body off;
@@ -324,8 +308,32 @@ server {
         return 204;
     }
 
+    # The external-mode check, the same way: 204 while the running instance is
+    # in external mode, 401 otherwise. It is asked about every visitor of this
+    # site's landing page, show or no show, so it fails closed: unreachable, it
+    # refuses, and this site answers as it does without external mode. A show
+    # run in external mode therefore loses new requests for the moment an
+    # ennemi-web deploy restarts the API -- not one to deploy during it.
+    location = /_ennemi_external_check {
+        internal;
+        proxy_pass http://ennemi_web_api/api/external/check;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 2s;
+        error_page 502 504 = @ennemi_external_check_closed;
+    }
+
+    location @ennemi_external_check_closed {
+        return 401;
+    }
+
     # Not, or no longer, the running instance: clear the cookie and send the
-    # phone to the same address again, which this site then answers itself --
+    # phone to the same address again, which takes the external-mode way then --
+    # forwarded if the show is in external mode, this site's own answer if not:
     # the tutorial during a show, the placeholder after it. The cookie is
     # cleared with the Path ennemi-web set it with, or the browser keeps it.
     location @ennemi_planb_off {
@@ -336,6 +344,19 @@ server {
         add_header X-Content-Type-Options "nosniff" always;
         add_header X-XSS-Protection "1; mode=block" always;
         return 307 $request_uri;
+    }
+
+    # Not in external mode: this site's own answer, as the locations above
+    # give it -- the landing page for `/` (through its index, by an internal
+    # redirect to /index.html, which no map sends anywhere), its images, and a
+    # 404 for the show app's paths, which do not exist here.
+    location @ennemi_site {
+        add_header Cache-Control $ennemi_site_cache_control always;
+        add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-XSS-Protection "1; mode=block" always;
+        try_files $uri $uri/ =404;
     }
 }
 

@@ -79,6 +79,19 @@
   become: true
   loop: "{{ nginx_webroots }}"
 
+# Before the sites: a site that includes a snippet the host does not have yet
+# fails the validation below.
+- name: Deploy the snippets
+  ansible.builtin.copy:
+    src: "snippets/{{ item }}"
+    dest: "/etc/nginx/snippets/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  become: true
+  loop: "{{ nginx_snippets }}"
+  notify: Reload nginx
+
 - name: Deploy the conf.d fragments
   ansible.builtin.copy:
     src: "conf.d/{{ item }}"

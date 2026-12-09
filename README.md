@@ -302,12 +302,13 @@ in the role:
 roles/nginx/files/sites/     -> /etc/nginx/sites-available/   (then symlinked)
 roles/nginx/files/streams/   -> /etc/nginx/streams-available/ (then symlinked)
 roles/nginx/files/conf.d/    -> /etc/nginx/conf.d/
+roles/nginx/files/snippets/  -> /etc/nginx/snippets/          (nginx_snippets, before the sites)
 ```
 
 | Host           | `nginx_sites`                        | `nginx_tls_sites`   | `nginx_stream_sites` | `nginx_conf_d`     |
 |----------------|--------------------------------------|---------------------|----------------------|--------------------|
 | `ennemi-brain` | `ennemi.net`                         | —                   | —                    | `stub_status.conf` |
-| `ennemi-vps`   | `vps-placeholder`, `ennemi-web`, `ennemi-web-tailnet` | `ennemi-web-tls` | — | `ennemi-web-api.conf`, `ennemi-web-planb.conf` |
+| `ennemi-vps`   | `vps-placeholder`, `ennemi-web`, `ennemi-web-tailnet` | `ennemi-web-tls` | — | `ennemi-web-api.conf`, `ennemi-web-planb.conf` (and `nginx_snippets`: `ennemi-brain-proxy.conf`) |
 | `ennemi-dev`   | `ennemi.net-edge`                    | `dev.ennemi.net`    | `ennemi.net-tls`     | —                  |
 
 `ennemi-brain` also sets `nginx_brotli: true`: `ennemi.net` serves the webapp's pre-compressed
@@ -513,7 +514,8 @@ instance runs:
 
 - **Every request is checked.** A server-level `if` sends a request carrying
   the cookie, on a route it may be forwarded for, to `@ennemi_planb`, whose
-  `auth_request` asks the API (`/api/planb/check`, straight to `127.0.0.1:8787`).
+  `auth_request` asks the API (`/api/planb/check`, straight to `127.0.0.1:8787`
+  over kept-alive connections, the `ennemi_web_api` upstream).
   A `401` clears the cookie and answers a `307` to the same address, which this
   site then serves itself: the tutorial during a show, the placeholder after.
 - **Only the audience side is forwarded**: `GET` `/`, `/_nuxt/`, `/images/`,
@@ -545,6 +547,42 @@ it serves a venue phone's.
 The live video usually fails for a Plan B phone: the WHEP offer gets through,
 but WebRTC media goes straight between brain and the phone, and nothing relays
 it. That is the "fonctionnalités" the button warns about.
+
+**External mode.** For a show run from outside the venue network, Control has a
+« Mode externe » switch (webapp `specs/external-mode.md`). The show app sends it
+with its instance, `PUT /api/live {"live", "instanceId", "external"}`, and while
+the running instance is in it the VPS forwards **everyone**, cookie or not, and
+the **whole show app**: the audience side above, plus `GET` `/control…` and
+`/stage`, every `/api/` route but this site's own, and every socket.
+
+- **Two flows, one way of forwarding.** A Plan B phone on an audience route
+  still takes `@ennemi_planb` (`418`). Every other request bound for brain takes
+  `@ennemi_external` (`419`), whose `auth_request` asks `/api/external/check`.
+  Both include `snippets/ennemi-brain-proxy.conf`, so what reaches brain, and
+  how, cannot drift apart. A Plan B cookie never opens Control: those routes
+  always take the external-mode flow.
+- **Refused, this site answers as before.** `@ennemi_site` serves the request
+  from disk as the locations above would (`try_files $uri $uri/ =404`, the same
+  caching): the landing page for `/`, a `404` for the show app's paths. A stale
+  Plan B cookie is still cleared with a `307`, and the retry then takes the
+  external-mode flow.
+- **The landing page itself is checked.** `/` is an audience route, so every
+  visit of `www.ennemi.net` asks the API, show or no show. It is a loopback
+  request to an in-memory answer.
+- **It fails closed.** The API unreachable refuses the check: the public site
+  must not hand its visitors to brain because its API is down. A show in
+  external mode therefore loses new requests while an `ennemi-web` deploy
+  restarts the API; do not deploy it during one. Plan B's check still fails
+  open.
+- **Never forwarded, whatever the mode**: this site's own pages (`/admin/`,
+  `/assets/`, `/morceau/`, `/doomscroll/`, `/healthz`) and API (`/api/live`,
+  `/api/planb…`, `/api/external…`, `/api/admin/…`, `/api/healthz`,
+  `/api/doomscroll/…` -- keep that list in `conf.d/ennemi-web-planb.conf` in step
+  with `ennemi-web`'s `server/app.js`), and brain's other services: Grafana,
+  AdGuard, Prometheus, WHIP and the app's metrics. Control's pages, API and
+  socket need a logged-in admin from anywhere; the show app counts failed logins
+  by the address this host saw, the entry before its own in `X-Forwarded-For`.
+- **Every request crosses the venue's uplink**, the whole audience's included.
 
 ### The ennemi.net edge on `ennemi-dev`
 
