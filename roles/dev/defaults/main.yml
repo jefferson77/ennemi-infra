@@ -5,3 +5,7 @@
 # toolchain.
 dev_packages:
   - make
+  # The webapp's build (scripts/compress-assets.sh) writes a .br beside each
+  # static file; ennemi-brain's nginx serves /_nuxt/ with brotli_static and no
+  # dynamic compression, so without this binary every phone gets gzip instead.
+  - brotli
