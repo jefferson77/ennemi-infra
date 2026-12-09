@@ -36,3 +36,12 @@ certbot_certificates:
     method: dns-ovh
     domains:
       - dev.ennemi.net
+
+# dragonfly: epoll instead of io_uring, on this host only. A thread waiting in
+# io_uring with requests pending counts as being in IO wait, and Dragonfly keeps
+# a receive pending on every connection, so its idle proactor threads held IO
+# pressure (/proc/pressure/io) at ~99% "full" with the disk idle -- and T3,
+# which reads that file, reported the machine as overloaded. This is the one
+# setting where the dev copy departs from ennemi-brain's.
+dragonfly_extra_flags:
+  - --force_epoll
