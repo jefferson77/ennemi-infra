@@ -29,6 +29,8 @@ ennemi_webapp_entry: "{{ ennemi_webapp_dir }}/.output/server/index.mjs"
 ennemi_webapp_writable_dirs:
   - public
   - raw_assets
+  # The « Flux WAN » card's recordings, data/flows/<run>/ (webapp specs/wan-flows.md).
+  - data
 
 # Owns the directory and runs the service. The same account the deploy rsyncs
 # as, so neither side needs sudo to write there.
