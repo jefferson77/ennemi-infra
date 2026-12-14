@@ -279,6 +279,9 @@ server {
     }
 
     location @ennemi_external {
+        # For a body sent without a Content-Length, counted as it is read; the
+        # others are measured by the check.
+        client_max_body_size 100m;
         auth_request /_ennemi_external_check;
         error_page 401 403 500 = @ennemi_site;
         include snippets/ennemi-brain-proxy.conf;
@@ -316,6 +319,14 @@ server {
     # ennemi-web deploy restarts the API -- not one to deploy during it.
     location = /_ennemi_external_check {
         internal;
+        # The size of what is forwarded is decided here, and not in
+        # @ennemi_external: nginx compares the Content-Length of a request with
+        # the limit of the location it looks up, and a request sent to a named
+        # location is never looked up -- only this check on it is. Past the
+        # limit the check fails, so the request gets this site's 404, not a 413.
+        # As much as brain takes for an Asset Manager upload (sites/ennemi.net),
+        # which refuses anything over 1 MB on its other routes itself.
+        client_max_body_size 100m;
         proxy_pass http://ennemi_web_api/api/external/check;
         proxy_http_version 1.1;
         proxy_set_header Connection "";
