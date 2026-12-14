@@ -279,16 +279,22 @@ server {
     }
 
     # ========================================
-    # ASSET MANAGER UPLOADS - larger bodies
+    # ASSET MANAGER UPLOADS - larger bodies, longer answers
     # ========================================
-    # The one route that takes files: images and sounds imported from Control.
-    # nginx's own limit is 1 MB, which a few minutes of MP3 go past, and the
-    # request is refused here with a 413 the app never hears of. Only this
-    # route: everything else the app is sent is small. In external mode uploads
-    # come through ennemi-vps, whose limit has to follow this one (the
+    # The one route that takes files: images, sounds and videos imported from
+    # Control. nginx's own limit is 1 MB, which a few minutes of MP3 go past,
+    # and the request is refused here with a 413 the app never hears of. Only
+    # this route: everything else the app is sent is small. In external mode
+    # uploads come through ennemi-vps, whose limit has to follow this one (the
     # external-mode check in sites/ennemi-web-tls).
-    location = /api/assets/upload {
+    #
+    # The other route is the same conversion run again on a file already here.
+    # Both answer once a video is converted for the phones, which can take more
+    # than nginx's own 60 s: the app gives up on one after 5 minutes (webapp
+    # server/utils/videoConverter.ts), so its answer always comes first.
+    location ~ ^/api/assets/(upload|optimize)$ {
         client_max_body_size 100m;
+        proxy_read_timeout 330s;
 
         proxy_pass http://localhost:3000;
         proxy_http_version 1.1;
@@ -315,6 +321,15 @@ server {
 
     location /audio/ {
         alias /var/www/webapp/public/audio/;
+        add_header Cache-Control "public, max-age=86400" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    # A browser plays a video by ranges -- Safari plays nothing from a server
+    # that ignores them -- which nginx answers by itself for a file on disk.
+    location /videos/ {
+        alias /var/www/webapp/public/videos/;
         add_header Cache-Control "public, max-age=86400" always;
         add_header X-Content-Type-Options "nosniff" always;
         try_files $uri =404;

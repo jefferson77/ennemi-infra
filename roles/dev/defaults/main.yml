@@ -9,3 +9,7 @@ dev_packages:
   # static file; ennemi-brain's nginx serves /_nuxt/ with brotli_static and no
   # dynamic compression, so without this binary every phone gets gzip instead.
   - brotli
+  # The webapp converts the sounds and videos imported in its Asset Manager, and
+  # its unit suite converts one for real. ennemi-brain's comes with the
+  # ennemi_webapp role.
+  - ffmpeg

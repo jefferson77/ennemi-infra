@@ -316,7 +316,7 @@ build with `brotli_static`.
 
 `ennemi-brain`'s site was copied off the running host byte for byte. `ennemi.net` has
 since been repointed from `/home/ennemi/webapp` to `/var/www/webapp` (its `/_nuxt/`,
-`/images/` and `/audio/` aliases), where the webapp's `make deploy` now puts the build — see
+`/images/`, `/audio/` and `/videos/` aliases), where the webapp's `make deploy` now puts the build — see
 *The `ennemi_webapp` role*. It also answers on `internal.ennemi.net`, production for the
 admins, from the LAN and over the tailnet only: the venue router resolves it to `ennemi-brain`'s
 LAN address and public DNS to its tailscale IP (`100.86.27.113`), and the edge on `ennemi-dev`
@@ -519,7 +519,7 @@ instance runs:
   A `401` clears the cookie and answers a `307` to the same address, which this
   site then serves itself: the tutorial during a show, the placeholder after.
 - **Only the audience side is forwarded**: `GET` `/`, `/_nuxt/`, `/images/`,
-  `/audio/`, `/favicon.ico` and `/robots.txt`, the socket with the raw query
+  `/audio/`, `/videos/`, `/favicon.ico` and `/robots.txt`, the socket with the raw query
   exactly `domain=user`, and the WHEP offer (`POST /live/<stream>/whep`).
   Anything else is answered by this site, so brain's Control, Stage, REST API,
   Grafana and Prometheus are never reachable from the internet through it. The
@@ -1184,8 +1184,10 @@ hand-written unit; the role writes its own unit at that same path and takes it o
 **Who owns what.** The split is the ennemi-web one, with one difference that shapes the
 rest: the service **writes** inside its own directory. The Control desk's Edit Spectacle
 and Asset Manager tabs save to `content/`, `public/` and `raw_assets/`, which the server
-resolves against its working directory, and nginx serves `public/images` and
-`public/audio` straight from there.
+resolves against its working directory, and nginx serves `public/images`,
+`public/audio` and `public/videos` straight from there. The role also installs
+`ffmpeg` (`ennemi_webapp_packages`), which the Asset Manager converts the
+imported videos with.
 
 | | `ennemi-infra` (here) | webapp repository | the running service |
 | --- | --- | --- | --- |

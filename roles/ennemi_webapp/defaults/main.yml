@@ -48,6 +48,12 @@ ennemi_webapp_network_ip: "{{ ansible_facts['default_ipv4']['address'] | default
 
 ennemi_webapp_node: /usr/bin/node
 
+# What the app runs beside Node. ffmpeg, with its ffprobe, converts the sounds
+# and the videos imported in the Asset Manager (webapp specs/asset-manager.md):
+# without it, importing an m4a or a video fails, and nothing else does.
+ennemi_webapp_packages:
+  - ffmpeg
+
 # The PostgreSQL database the app records its spectacle instances in: the
 # postgres role's, on the same host. The name and user must match
 # postgres_app_database / postgres_app_user in roles/postgres, which runs in
